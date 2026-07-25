@@ -90,6 +90,14 @@
 
 *Contexto:* En tu arquitectura, el orquestador (`00_run_all.R`) ancla la raíz del proyecto, carga primero las utilidades de bootstrapping, y expone argumentos estándar (`from`, `to`, `only`, `skip`) para ejecutar el pipeline completo o subconjuntos de él.
 
+### Prueba de humo
+
+**General:** Prueba rápida y mínima que solo confirma que algo funciona en lo básico, antes de invertir tiempo en revisarlo a fondo: si esto falla, no vale la pena seguir probando.
+
+**Técnica:** Conjunto no exhaustivo de verificaciones que comprueba que las funciones críticas de un build funcionan, usado como compuerta para decidir si el build es estable como para pasar a pruebas más profundas (también llamada build verification testing o prueba de confianza). El nombre viene del hardware: encender un dispositivo y ver si echa humo. Es rápida y superficial por diseño: detecta fallas graves temprano, pero un resultado verde no garantiza corrección sustantiva.
+
+*Contexto:* En tu cartera la prueba de humo aparece de dos formas. Como compuerta de pipeline: correr `run_all(only = 5)` o una sola etapa antes de lanzar el pipeline completo, y ejecutar el script de indicadores bajo `LC_ALL=C` antes de mergear un Pull Request que introduce literales nuevos. Y como medición de riesgo previa a comprometer un producto: en `slep_georreferenciacion`, el Hito 1 midió FPS, carga y memoria en un navegador real con 5.983 polígonos de manzana, comparando los renderers SVG y Canvas, antes de comprometer la capa. De una sesión de `slep_dashboard_personal_monitoreo` quedó la regla de que el smoke test técnico verde es necesario pero no suficiente: la inspección visual del titular sigue siendo obligatoria antes del commit en cualquier fix que afecte el render.
+
 ### Render
 
 **General:** El proceso por el cual un programa (como un navegador o una app) toma datos o código y los convierte en lo que finalmente se ve en la pantalla.
@@ -100,7 +108,51 @@
 
 ---
 
+## Geoespacial
+
+### CRS (Coordinate Reference System)
+
+**General:** Sistema que define cómo se traducen las coordenadas de un punto (latitud y longitud, o metros sobre una grilla) a una ubicación real en la Tierra. Si no sabes cuál está usando cada archivo, dos mapas del mismo lugar no calzan entre sí.
+
+**Técnica:** Sistema de Referencia de Coordenadas: marco que define cómo se miden posiciones sobre la superficie terrestre, compuesto por un datum (modelo de la forma de la Tierra y origen del sistema), un sistema de coordenadas y sus unidades. Se distinguen los CRS geográficos, con coordenadas angulares en grados sobre el elipsoide (EPSG:4326, WGS 84), de los CRS proyectados, con coordenadas cartesianas en metros sobre un plano (EPSG:32719, UTM zona 19 Sur). Cada uno se identifica con un código EPSG. Toda operación métrica (áreas, distancias, buffers, simplificación con tolerancia en metros) exige un CRS proyectado; aplicarla sobre grados produce resultados sin sentido.
+
+*Contexto:* En `slep_georreferenciacion` la regla operativa es "se mide en metros, se dibuja en grados": la cartografía del Censo 2024 del INE viene en EPSG:4674 (SIRGAS 2000, en grados), se proyecta a EPSG:32719 (UTM 19S) para simplificar geometría con tolerancia de 5 m, y el último paso antes de escribir el GeoJSON es `st_transform(4326)`, obligatorio para Leaflet. Los tres valores viven como constantes nombradas (`CRS_ORIGEN`, `CRS_METRICO`, `CRS_WEB`). El traspaso registra además un error del asistente por haber supuesto que el archivo vendría en UTM en vez de verificar el CRS, cuando el propio encargo exigía reportarlo y no asumirlo.
+
+### GeoJSON
+
+**General:** Formato de archivo de texto, basado en JSON, para describir ubicaciones y formas sobre un mapa (puntos, líneas, polígonos) junto con sus atributos. Es el formato que los mapas web entienden directamente.
+
+**Técnica:** Formato de intercambio de datos geoespaciales definido en el RFC 7946 (2016), que codifica geometrías (Point, LineString, Polygon y sus variantes Multi) y sus propiedades como objetos JSON. El estándar fija WGS 84 (equivalente a OGC:CRS84) como único sistema de referencia válido, con longitud y latitud en grados decimales, por lo que un GeoJSON conforme no declara CRS. Al ser texto plano sin compresión interna, pesa bastante más que un formato binario, lo que obliga a controlar la precisión decimal de las coordenadas y a servirlo comprimido cuando alimenta un navegador.
+
+*Contexto:* En `slep_georreferenciacion` el GeoJSON es el formato de entrega al navegador: las capas se escriben en `docs/data/` (por ejemplo `establecimientos.geojson` y la capa de manzana del Censo) con la precisión fijada en 6 decimales por la constante `PRECISION_COORDENADAS` (~0,1 m), y la capa más pesada queda apagada por defecto con carga diferida, de modo que el `fetch` ocurre al primer encendido del toggle y no al cargar la página: quien no la pide no paga el costo.
+
+### GeoParquet
+
+**General:** Versión de Parquet pensada para datos de mapas: guarda las formas geográficas (polígonos, puntos) dentro de un archivo columnar comprimido, de modo que se pueden leer millones de geometrías rápido y sin cargar el archivo entero.
+
+**Técnica:** Especificación abierta, desarrollada en el ecosistema OGC, que define cómo almacenar datos vectoriales geoespaciales en archivos Parquet: las geometrías van en una columna codificada normalmente en WKB (Well Known Binary), y el archivo lleva una clave `geo` en los metadatos Parquet, con un JSON que declara las columnas de geometría, su codificación y el CRS (como objeto PROJJSON; si no se declara, el valor por defecto es OGC:CRS84). Hereda de Parquet la lectura por columnas y el filtrado antes de materializar, lo que permite leer solo las filas y columnas necesarias de un archivo de cientos de MB.
+
+*Contexto:* En `slep_georreferenciacion` la cartografía del Censo 2024 del INE llega como geoparquet (10 capas nacionales, unos 309 MB gobernados con doble sello en `.gitignore`, por ruta y por extensión, verificado con `git check-ignore`). Como GDAL no trae driver Parquet en esa instalación, la lectura se hace con `arrow`, filtrando en Arrow las comunas pedidas antes de materializar, y la geometría se reconstruye desde la columna `SHAPE` en WKB. Un hallazgo del proyecto fue que la cartografía ya trae los indicadores agregados incrustados, lo que volvió innecesario leer el microdato de personas.
+
+### Leaflet
+
+**General:** Biblioteca de JavaScript gratuita para poner mapas interactivos en una página web: permite desplazar el mapa, hacer zoom y mostrar marcadores y capas sobre el mapa base.
+
+**Técnica:** Biblioteca JavaScript de mapas web de código abierto (licencia BSD de 2 cláusulas), creada por Volodymyr Agafonkin en 2011, de unos 42 KB, con soporte nativo para capas de tiles, WMS, marcadores, popups y capas vectoriales (incluido GeoJSON), sistema de eventos propio y un ecosistema amplio de plugins. Trabaja en coordenadas geográficas WGS 84 (EPSG:4326) y ofrece renderers alternativos para las capas vectoriales: SVG por defecto (un nodo del DOM por elemento) y Canvas (`L.canvas()`, un solo lienzo), que escala mucho mejor cuando hay miles de geometrías.
+
+*Contexto:* Leaflet es el motor de mapa de dos proyectos de tu cartera. En `slep_georreferenciacion` sostiene el mapa interactivo publicado en GitHub Pages (1.268 establecimientos de la Región de Valparaíso) y fue objeto de una prueba de humo de render con 5.983 polígonos de manzana en un navegador real, que cerró el riesgo abierto del contrato de alcance y derivó la decisión de usar el renderer Canvas. En `slep_reporte_emergencia`, Leaflet 1.9.4 va embebido en base64 dentro del HTML autocontenido, con su licencia incluida.
+
+---
+
 ## Inteligencia artificial
+
+### Degradación de contexto
+
+**General:** Pérdida de calidad de las respuestas de un asistente de IA a medida que la conversación se hace muy larga: empieza a mezclar versiones, a repetir código o a perder acuerdos que ya se habían tomado.
+
+**Técnica:** Caída del desempeño de un modelo de lenguaje a medida que crece el número de tokens de entrada, incluso muy por debajo del límite nominal de su ventana de contexto (en inglés, context rot). La evidencia muestra que la caída no es uniforme ni empieza recién al llenarse la ventana, que es más severa en tareas complejas que en la recuperación literal de un dato, y que la posición importa: el material del medio del contexto se atiende peor que el del inicio y el del final. La mitigación práctica no es solo agrandar la ventana, sino gestionar el contexto: sesiones acotadas, traspaso del estado a archivos y recarga selectiva de lo necesario.
+
+*Contexto:* En tu flujo, la degradación de contexto es el criterio explícito de higiene de sesión: el `CLAUDE.md` de varios proyectos lista sus señales (mezcla de versiones, código repetido, respuestas más vagas, pérdida de acuerdos) como una de las condiciones para cerrar y abrir una sesión limpia. Varios traspasos declaran haber cerrado por esa razón antes de entrar a un tramo denso, dejando el estado en el filesystem para que la sesión siguiente parta limpia. También aparece por el lado contrario: ofrecer cerrar la sesión sin señal alguna de degradación quedó registrado como error del asistente en al menos dos proyectos.
 
 ### Inteligencia artificial generativa
 
