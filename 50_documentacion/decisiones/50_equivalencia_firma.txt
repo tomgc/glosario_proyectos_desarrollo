@@ -1,6 +1,12 @@
-Equivalencia de commits, 2026-12-26.
-Se quitó de los mensajes la firma de una herramienta. Los archivos y las fechas no cambiaron.
+Equivalencia de commits, 2026-12-27.
+Se quitó la mención de una herramienta como autora. Las fechas no cambiaron, y en los archivos no cambió nada más.
 Un documento anterior que cite un commit usa el identificador de la izquierda.
 
-1c2caf4e0f084d7e4423905fdc87445266f317dc 4d547eed0525b9f20abe74f9ba890670be27c4c8
-74bc66a2d925c7d0c35e9e822336a98b8a3bbf0e b090f888009b270a7eeb3fc4192da55e6e9a6582
+1c2caf4e0f084d7e4423905fdc87445266f317dc 3ea99971f5327a7b24bf7e08edc5560dadb0f01d
+74bc66a2d925c7d0c35e9e822336a98b8a3bbf0e 8eca96b84c6be76586fd831bd45ddfb224b7a3e9
+1b3ef0f67386a71b7dd21d5cf7876eef58f2a3d2 0958ef115954c4cdcbf52e05fea3b6abcd16b860
+971c2c97f90a74ab6cd2dcd299f46a876916a4f9 52ccb2c0db500ce5114016aa08cdb7b9605b66fd
+4d76315e2b748eeb0af705f7ecc7aa1316234ac6 f06419ebe9a206475771a6a8714d8b2e550d62a4
+4d547eed0525b9f20abe74f9ba890670be27c4c8 3ea99971f5327a7b24bf7e08edc5560dadb0f01d
+b090f888009b270a7eeb3fc4192da55e6e9a6582 8eca96b84c6be76586fd831bd45ddfb224b7a3e9
+2c8b427e61e6afe406a049c90acf9ef1792790eb 0fba7ed5532019865456ced48cc8686408632897
